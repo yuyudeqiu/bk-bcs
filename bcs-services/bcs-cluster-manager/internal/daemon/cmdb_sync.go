@@ -44,9 +44,8 @@ const (
 // 4. 集群中不存在，CMDB不存在 → 无需处理
 func (d *Daemon) syncClusterNodeCMDBMeta(errChan chan<- error) {
 	blog.Infof("syncClusterNodeCMDBMeta start")
-	d.lock.Lock(syncClusterNodeCMDBMetaLockKey,
-		[]lock.LockOption{lock.LockTTL(time.Second * 60)}...) // nolint
-	defer d.lock.Unlock(syncClusterNodeCMDBMetaLockKey)       // nolint
+	d.lock.Lock(syncClusterNodeCMDBMetaLockKey, []lock.LockOption{lock.LockTTL(time.Second * 60)}...) // nolint
+	defer d.lock.Unlock(syncClusterNodeCMDBMetaLockKey)                                               // nolint
 
 	defer utils.RecoverPrintStack("syncClusterNodeCMDBMeta")
 

@@ -80,6 +80,7 @@ const (
 
 	fieldSvrTypeName = "svr_type_name" // 服务器型号
 
+	// FieldIsGPU is_gpu
 	FieldIsGPU = "is_gpu"
 
 	// StartAt offset
