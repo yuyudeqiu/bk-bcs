@@ -24,7 +24,7 @@ jobs:
         uses: golangci/golangci-lint-action@v3
         with:
           version: v1.54.2
-          args: --timeout=30m
+          args: --timeout=30m --out-format=line-number
           working-directory: bcs-services/bcs-cluster-manager
   bcs-helm-manager:
     name: bcs-helm-manager
@@ -44,7 +44,7 @@ jobs:
         uses: golangci/golangci-lint-action@v3
         with:
           version: v1.61.0
-          args: --timeout=30m
+          args: --timeout=30m --out-format=line-number
           working-directory: bcs-services/bcs-helm-manager
   bcs-user-manager:
     name: bcs-user-manager
@@ -64,5 +64,5 @@ jobs:
         uses: golangci/golangci-lint-action@v3
         with:
           version: v1.54.2
-          args: --timeout=30m --out-format=colored-line-number
+          args: --timeout=30m --out-format=line-number
           working-directory: bcs-services/bcs-user-manager
