@@ -104,13 +104,16 @@ func (ws *WatchServer) Go(ctx context.Context) {
 		MustDiff:  ws.opts.MustDiff,
 	}
 
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	defer func() {
 		blog.Infof(ws.sprint("watch end"))
 		metrics.ReportWatchRequestDec(ws.req.SelectedRoutePath(), ws.tableName)
 		ws.Writer(ws.resp, EventWatchBreak)
 		ws.resp.ResponseWriter.(http.Flusher).Flush()
 	}()
-	event, err := ws.store.Watch(ctx, ws.tableName, watchOption)
+	event, err := ws.store.Watch(watchCtx, ws.tableName, watchOption)
 	if err != nil {
 		blog.Errorf("watch failed, err %s", err.Error())
 		return

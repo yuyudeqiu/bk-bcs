@@ -604,6 +604,8 @@ func (a *Store) Watch(ctx context.Context, resourceType string, opt *StoreWatchO
 		eventCounter := 0
 		for {
 			select {
+			case <-ctx.Done():
+				return
 			case e := <-dbEvent:
 				if len(opt.MustDiff) != 0 {
 					if e.Type == drivers.EventUpdate && len(e.UpdatedFields) == 0 && len(e.RemovedFields) == 0 {

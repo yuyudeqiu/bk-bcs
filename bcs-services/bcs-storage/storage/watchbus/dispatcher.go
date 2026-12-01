@@ -25,9 +25,12 @@ import (
 // EventBus dispatch event
 type EventBus struct {
 	cond           *operator.Condition
+	ignoreDelete   bool
+	watchSource    WatchSource
 	subscribers    map[string]map[string]chan *drivers.WatchEvent
 	sublock        sync.RWMutex
 	topicListeners map[string]chan *drivers.WatchEvent
+	topicCancels   map[string]context.CancelFunc
 	db             drivers.DB
 }
 
@@ -36,8 +39,19 @@ func NewEventBus(db drivers.DB) *EventBus {
 	return &EventBus{
 		subscribers:    make(map[string]map[string]chan *drivers.WatchEvent),
 		topicListeners: make(map[string]chan *drivers.WatchEvent),
+		topicCancels:   make(map[string]context.CancelFunc),
 		db:             db,
 	}
+}
+
+// SetWatchSource configures an external change-stream source (e.g. PostgreSQL logical replication).
+func (eb *EventBus) SetWatchSource(src WatchSource) {
+	eb.watchSource = src
+}
+
+// SetIgnoreDelete configures whether delete events should be ignored by the watch source.
+func (eb *EventBus) SetIgnoreDelete(ignore bool) {
+	eb.ignoreDelete = ignore
 }
 
 // SetCondition set condition
@@ -47,16 +61,27 @@ func (eb *EventBus) SetCondition(cond *operator.Condition) {
 
 // createListener xxx
 // create listener of topic
-func (eb *EventBus) createListener(topic string) (chan *drivers.WatchEvent, error) {
-	var conditionList []*operator.Condition
-	if eb.cond != nil {
-		conditionList = append(conditionList, eb.cond)
+func (eb *EventBus) createListener(topic string) (chan *drivers.WatchEvent, context.CancelFunc, error) {
+	listenCtx, cancel := context.WithCancel(context.Background())
+
+	var (
+		listenerCh chan *drivers.WatchEvent
+		err        error
+	)
+	if eb.watchSource != nil {
+		listenerCh, err = eb.watchSource.Watch(listenCtx, topic, eb.ignoreDelete)
+	} else {
+		var conditionList []*operator.Condition
+		if eb.cond != nil {
+			conditionList = append(conditionList, eb.cond)
+		}
+		listenerCh, err = eb.db.Table(topic).Watch(conditionList).
+			WithFullContent(true).
+			DoWatch(listenCtx)
 	}
-	listenerCh, err := eb.db.Table(topic).Watch(conditionList).
-		WithFullContent(true).
-		DoWatch(context.Background())
 	if err != nil {
-		return nil, fmt.Errorf("start listener of topic %s failed, err %s", topic, err.Error())
+		cancel()
+		return nil, nil, fmt.Errorf("start listener of topic %s failed, err %s", topic, err.Error())
 	}
 	go func() {
 		// nolint
@@ -66,14 +91,18 @@ func (eb *EventBus) createListener(topic string) (chan *drivers.WatchEvent, erro
 				eb.dispatch(topic, event)
 				if event.Type == drivers.EventError || event.Type == drivers.EventClose {
 					eb.sublock.Lock()
-					delete(eb.topicListeners, topic)
+					if eb.topicListeners[topic] == listenerCh {
+						delete(eb.topicListeners, topic)
+						delete(eb.topicCancels, topic)
+					}
 					eb.sublock.Unlock()
+					cancel()
 					return
 				}
 			}
 		}
 	}()
-	return listenerCh, nil
+	return listenerCh, cancel, nil
 }
 
 // Subscribe subscribe event for certain topic, here topic is database table
@@ -87,11 +116,12 @@ func (eb *EventBus) Subscribe(topic, uuid string, ch chan *drivers.WatchEvent) e
 		topicChanMap[uuid] = ch
 	} else {
 		if _, listenerFound := eb.topicListeners[topic]; !listenerFound {
-			listenerCh, err := eb.createListener(topic)
+			listenerCh, cancel, err := eb.createListener(topic)
 			if err != nil {
 				return err
 			}
 			eb.topicListeners[topic] = listenerCh
+			eb.topicCancels[topic] = cancel
 		}
 		topicChanMap := make(map[string]chan *drivers.WatchEvent)
 		topicChanMap[uuid] = ch
@@ -110,6 +140,15 @@ func (eb *EventBus) Unsubscribe(topic, uuid string) error {
 		}
 
 		delete(topicChanMap, uuid)
+		if len(topicChanMap) == 0 {
+			delete(eb.subscribers, topic)
+			if cancel, ok := eb.topicCancels[topic]; ok {
+				cancel()
+				delete(eb.topicCancels, topic)
+				delete(eb.topicListeners, topic)
+			}
+		}
+		return nil
 	}
 	return fmt.Errorf("no topic %s to subscribe", topic)
 }

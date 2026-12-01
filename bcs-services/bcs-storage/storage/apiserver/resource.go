@@ -13,10 +13,12 @@
 package apiserver
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Tencent/bk-bcs/bcs-common/common/blog"
 	"github.com/Tencent/bk-bcs/bcs-common/common/check"
@@ -328,9 +330,47 @@ func (a *APIResource) parseMongodb(key string, dbConf *conf.Config) error {
 
 	ebus := watchbus.NewEventBus(mongoDB)
 	if ignoreDeleteEventRaw == "true" {
+		ebus.SetIgnoreDelete(true)
 		ebus.SetCondition(operator.NewBranchCondition(operator.Mat,
 			operator.NewLeafCondition(operator.Ne, operator.M{"operationType": "delete"})))
 	}
+
+	if pgURL := strings.TrimSpace(dbConf.Read(key, "PGUrl")); pgURL != "" {
+		pgDocumentDB := true
+		if raw := strings.TrimSpace(dbConf.Read(key, "PGDocumentDB")); raw != "" {
+			if parsed, parseErr := strconv.ParseBool(raw); parseErr == nil {
+				pgDocumentDB = parsed
+			}
+		}
+		pgAutoPrepare := true
+		if raw := strings.TrimSpace(dbConf.Read(key, "PGAutoPrepare")); raw != "" {
+			if parsed, parseErr := strconv.ParseBool(raw); parseErr == nil {
+				pgAutoPrepare = parsed
+			}
+		}
+		pgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		pgSource, pgErr := watchbus.NewPGWatchSource(pgCtx, watchbus.PGWatchConfig{
+			URL:         pgURL,
+			Database:    database,
+			SlotPrefix:  strings.TrimSpace(dbConf.Read(key, "PGSlot")),
+			Publication: strings.TrimSpace(dbConf.Read(key, "PGPublication")),
+			DocumentDB:  pgDocumentDB,
+			AutoPrepare: pgAutoPrepare,
+			TLSMode:     strings.TrimSpace(dbConf.Read(key, "PGTLSMode")),
+			RootCert:    strings.TrimSpace(dbConf.Read(key, "PGRootCert")),
+			Cert:        strings.TrimSpace(dbConf.Read(key, "PGCert")),
+			Key:         strings.TrimSpace(dbConf.Read(key, "PGKey")),
+		})
+		cancel()
+		if pgErr != nil {
+			blog.Errorf("init pgchangestream watch source for %s failed, err %s", key, pgErr.Error())
+			return fmt.Errorf("init pgchangestream watch source for %s failed, err %s", key, pgErr.Error())
+		}
+		ebus.SetWatchSource(pgSource)
+		blog.Infof("enabled pgchangestream watch source for %s (database=%s, documentdb=%v, autoPrepare=%v)",
+			key, database, pgDocumentDB, pgAutoPrepare)
+	}
+
 	a.dbMap[key] = mongoDB
 	a.ebusMap[key] = ebus
 	blog.Infof("init mongo db with key %s successfully", key)
