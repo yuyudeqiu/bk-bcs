@@ -1,5 +1,7 @@
 # bcs-storage
 
+- [本地部署 DocumentDB + PostgreSQL](documentdb-local.md)
+- [Go 应用迁移、BCS Watch 适配与发布验证](documentdb-changestream.md)
 
 ### 简介
 bcs-storage作为bcs的动态数据管理，负责存储来自mesos和k8s集群上报的资源动态数据，并提供相应的查询API接口。

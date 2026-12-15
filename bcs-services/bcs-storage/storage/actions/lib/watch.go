@@ -133,7 +133,7 @@ func (ws *WatchServer) Go(ctx context.Context) {
 				return
 			}
 			if ws.Writer(ws.resp, e) {
-				blog.V(5).Infof(ws.sprint(fmt.Sprintf("flush: %v", e)))
+				blog.V(5).Infof("%s", ws.sprint(fmt.Sprintf("flush: %v", e)))
 			}
 			ws.resp.ResponseWriter.(http.Flusher).Flush()
 			metrics.ReportWatchHTTPResponseSize(ws.req.SelectedRoutePath(), ws.tableName, int64(ws.resp.ContentLength()))

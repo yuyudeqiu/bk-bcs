@@ -26,7 +26,9 @@ import (
 	"github.com/Tencent/bk-bcs/bcs-common/pkg/odm/operator"
 	"github.com/jackc/pgx/v5"
 	"github.com/rwynn/pgchangestream"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"github.com/rwynn/pgchangestream/mongov1"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 const (
@@ -122,20 +124,7 @@ func (s *PGWatchSource) Watch(ctx context.Context, topic string, ignoreDelete bo
 		pgchangestream.WithInvalidateOnError(true),
 	}
 
-	var pipeline pgchangestream.Pipeline
-	if ignoreDelete {
-		pipeline = pgchangestream.Pipeline{
-			{
-				{
-					Key: "$match",
-					Value: pgchangestream.Document{
-						"operationType": pgchangestream.Document{"$ne": string(pgchangestream.Delete)},
-					},
-				},
-			},
-		}
-	}
-
+	pipeline := pgWatchPipeline(ignoreDelete)
 	cs, err := s.client.Database(s.cfg.Database).Collection(topic).Watch(ctx, pipeline, watchOpts...)
 	if err != nil {
 		s.dropSlotBestEffort(slotName)
@@ -324,133 +313,88 @@ func (s *PGWatchSource) dropSlotBestEffort(slotName string) {
 	}
 }
 
+func pgWatchPipeline(ignoreDelete bool) pgchangestream.Pipeline {
+	if !ignoreDelete {
+		return nil
+	}
+	return mongov1.FromPipeline(mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"operationType": bson.M{"$ne": string(pgchangestream.Delete)}}}},
+	})
+}
+
 func convertPGEvent(ev pgchangestream.Event, fallbackDB, fallbackColl string) (*drivers.WatchEvent, error) {
-	dbName := ev.Namespace.Database
-	if dbName == "" {
-		dbName = fallbackDB
+	event := &drivers.WatchEvent{
+		DBName:         ev.Namespace.Database,
+		CollectionName: ev.Namespace.Collection,
 	}
-	collName := ev.Namespace.Collection
-	if collName == "" {
-		collName = fallbackColl
+	if event.DBName == "" {
+		event.DBName = fallbackDB
 	}
-
-	clusterTime := time.Time{}
+	if event.CollectionName == "" {
+		event.CollectionName = fallbackColl
+	}
 	if ev.ClusterTime.T > 0 {
-		clusterTime = time.Unix(int64(ev.ClusterTime.T), 0)
+		event.ClusterTime = time.Unix(int64(ev.ClusterTime.T), 0)
 	}
 
+	doc := ev.FullDocument
 	switch ev.OperationType {
 	case pgchangestream.Insert:
-		return &drivers.WatchEvent{
-			Type:           drivers.EventAdd,
-			DBName:         dbName,
-			CollectionName: collName,
-			Data:           normalizeDocument(ev.FullDocument),
-			ClusterTime:    clusterTime,
-		}, nil
-
-	case pgchangestream.Update:
-		watchEv := &drivers.WatchEvent{
-			Type:           drivers.EventUpdate,
-			DBName:         dbName,
-			CollectionName: collName,
-			Data:           normalizeDocument(ev.FullDocument),
-			ClusterTime:    clusterTime,
+		event.Type = drivers.EventAdd
+	case pgchangestream.Update, pgchangestream.Replace:
+		event.Type = drivers.EventUpdate
+		if ev.OperationType == pgchangestream.Update && ev.UpdateDescription != nil {
+			event.UpdatedFields = normalizeDocument(ev.UpdateDescription.UpdatedFields)
+			event.RemovedFields = ev.UpdateDescription.RemovedFields
 		}
-		if ev.UpdateDescription != nil {
-			watchEv.UpdatedFields = normalizeDocument(ev.UpdateDescription.UpdatedFields)
-			watchEv.RemovedFields = ev.UpdateDescription.RemovedFields
-		}
-		return watchEv, nil
-
-	case pgchangestream.Replace:
-		return &drivers.WatchEvent{
-			Type:           drivers.EventUpdate,
-			DBName:         dbName,
-			CollectionName: collName,
-			Data:           normalizeDocument(ev.FullDocument),
-			ClusterTime:    clusterTime,
-		}, nil
-
 	case pgchangestream.Delete:
-		data := normalizeDocument(ev.FullDocumentBeforeChange)
-		if len(data) == 0 {
-			data = normalizeDocument(ev.FullDocument)
+		event.Type = drivers.EventDelete
+		// Prefer the pre-image so downstream filters can still match cluster and tenant fields.
+		if len(ev.FullDocumentBeforeChange) > 0 {
+			doc = ev.FullDocumentBeforeChange
+		} else if len(doc) == 0 {
+			doc = ev.DocumentKey
 		}
-		if len(data) == 0 {
-			data = normalizeDocument(ev.DocumentKey)
-		}
-		return &drivers.WatchEvent{
-			Type:           drivers.EventDelete,
-			DBName:         dbName,
-			CollectionName: collName,
-			Data:           data,
-			ClusterTime:    clusterTime,
-		}, nil
-
 	case pgchangestream.Invalidate, pgchangestream.Drop, pgchangestream.DropDatabase, pgchangestream.Rename:
-		return &drivers.WatchEvent{
-			Type:           drivers.EventError,
-			DBName:         dbName,
-			CollectionName: collName,
-			ClusterTime:    clusterTime,
-		}, nil
-
+		event.Type = drivers.EventError
+		return event, nil
 	default:
 		return nil, fmt.Errorf("unsupported pgchangestream operation type %q", ev.OperationType)
 	}
+	event.Data = normalizeDocument(doc)
+	return event, nil
 }
 
 func normalizeDocument(doc pgchangestream.Document) operator.M {
 	if doc == nil {
 		return nil
 	}
-	out := make(operator.M, len(doc))
+	return normalizeMap(doc)
+}
+
+// Keep plain maps and slices for watchMatch, which compares concrete types with reflect.DeepEqual.
+func normalizeMap(doc map[string]any) map[string]any {
+	out := make(map[string]any, len(doc))
 	for k, v := range doc {
-		out[k] = normalizeValue(v)
+		out[k] = watchValue(v)
 	}
 	return out
 }
 
-func normalizeValue(v any) any {
+func watchValue(v any) any {
 	switch val := v.(type) {
-	case nil:
-		return nil
 	case pgchangestream.Document:
-		out := make(map[string]interface{}, len(val))
-		for k, item := range val {
-			out[k] = normalizeValue(item)
-		}
-		return out
+		return normalizeMap(val)
 	case map[string]any:
-		out := make(map[string]interface{}, len(val))
-		for k, item := range val {
-			out[k] = normalizeValue(item)
-		}
-		return out
+		return normalizeMap(val)
 	case []any:
-		out := make([]interface{}, len(val))
+		out := make([]any, len(val))
 		for i, item := range val {
-			out[i] = normalizeValue(item)
+			out[i] = watchValue(item)
 		}
 		return out
-	case pgchangestream.ObjectID:
-		return primitive.ObjectID(val)
-	case pgchangestream.DateTime:
-		return primitive.DateTime(val)
-	case pgchangestream.Timestamp:
-		return primitive.Timestamp{T: val.T, I: val.I}
-	case pgchangestream.Binary:
-		return primitive.Binary{Subtype: val.Subtype, Data: val.Data}
-	case pgchangestream.Regex:
-		return primitive.Regex{Pattern: val.Pattern, Options: val.Options}
-	case pgchangestream.Decimal128:
-		if d, err := primitive.ParseDecimal128(string(val)); err == nil {
-			return d
-		}
-		return string(val)
 	default:
-		return val
+		return mongov1.Value(v)
 	}
 }
 

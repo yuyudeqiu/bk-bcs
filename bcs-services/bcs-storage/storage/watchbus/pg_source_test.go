@@ -14,6 +14,7 @@ package watchbus
 
 import (
 	"context"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -158,5 +159,67 @@ func TestConvertPGEvent(t *testing.T) {
 	}
 	if invEv.Type != drivers.EventError {
 		t.Fatalf("expected EventError on invalidate, got %v", invEv.Type)
+	}
+}
+
+func TestPGWatchPipeline(t *testing.T) {
+	if got := pgWatchPipeline(false); len(got) != 0 {
+		t.Fatalf("unexpected filter: %#v", got)
+	}
+	want := pgchangestream.Pipeline{
+		{{Key: "$match", Value: pgchangestream.Document{"operationType": pgchangestream.Document{"$ne": "delete"}}}},
+	}
+	if got := pgWatchPipeline(true); !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected delete filter: %#v", got)
+	}
+}
+
+func TestPGReplaceNestedValues(t *testing.T) {
+	ev, err := convertPGEvent(pgchangestream.Event{
+		OperationType: pgchangestream.Replace,
+		FullDocument: pgchangestream.Document{
+			"items": []any{pgchangestream.Document{"at": pgchangestream.DateTime(123)},
+				map[string]any{"ts": pgchangestream.Timestamp{T: 42, I: 2}}},
+		},
+	}, "dynamic", "Pod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Type != drivers.EventUpdate || ev.DBName != "dynamic" || ev.CollectionName != "Pod" {
+		t.Fatalf("unexpected replace metadata: %+v", ev)
+	}
+	want := []any{map[string]any{"at": primitive.DateTime(123)}, map[string]any{"ts": primitive.Timestamp{T: 42, I: 2}}}
+	if !reflect.DeepEqual(ev.Data["items"], want) {
+		t.Fatalf("nested fields changed type or value: %#v", ev.Data)
+	}
+}
+
+func TestPGDeleteFallback(t *testing.T) {
+	oid := pgchangestream.ObjectID{1, 2, 3}
+	before := pgchangestream.Document{"clusterId": "before"}
+	current := pgchangestream.Document{"clusterId": "current"}
+	for _, tc := range []struct {
+		before, current pgchangestream.Document
+		field           string
+		want            any
+	}{
+		{before, current, "clusterId", "before"},
+		{nil, current, "clusterId", "current"},
+		{nil, nil, "_id", primitive.ObjectID(oid)},
+	} {
+		input := pgchangestream.Event{
+			OperationType:            pgchangestream.Delete,
+			Namespace:                pgchangestream.Namespace{Database: "actual", Collection: "Pod"},
+			FullDocumentBeforeChange: tc.before,
+			FullDocument:             tc.current,
+			DocumentKey:              pgchangestream.Document{"_id": oid},
+		}
+		ev, err := convertPGEvent(input, "fallback", "Other")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Type != drivers.EventDelete || ev.DBName != "actual" || ev.CollectionName != "Pod" || ev.Data[tc.field] != tc.want {
+			t.Fatalf("expected %s=%v, got %+v", tc.field, tc.want, ev)
+		}
 	}
 }

@@ -1,0 +1,22 @@
+services:
+  docdb:
+    image: ghcr.io/documentdb/documentdb/documentdb-local:pg17-1.0.0
+    command: ["--tlsMode", "allowTLS"]
+    environment:
+      USERNAME: docuser
+      PASSWORD: ${DOCDB_PASSWORD:?set DOCDB_PASSWORD}
+      DOCUMENTDB_USAGE_TELEMETRY: "false"
+      ALLOW_EXTERNAL_CONNECTIONS: "true"
+    ports:
+      - "127.0.0.1:${DOCDB_MONGO_PORT:-10260}:10260"
+      - "127.0.0.1:${DOCDB_PG_PORT:-9712}:9712"
+    shm_size: 1gb
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "documentdb-healthcheck"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+volumes:
+  data:
