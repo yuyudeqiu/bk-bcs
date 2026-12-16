@@ -119,6 +119,8 @@ func (s *PGWatchSource) Watch(ctx context.Context, topic string, ignoreDelete bo
 		pgchangestream.WithSlot(slotName),
 		pgchangestream.WithAutoCreateSlot(true),
 		pgchangestream.WithAutoAck(true),
+		// Older Store.Put inserts could include a timestamp under an empty BSON key.
+		pgchangestream.WithAllowEmptyFieldName(s.cfg.DocumentDB),
 		pgchangestream.WithFullDocument(pgchangestream.UpdateLookup),
 		pgchangestream.WithFullDocumentBeforeChange(pgchangestream.WhenAvailable),
 		pgchangestream.WithInvalidateOnError(true),

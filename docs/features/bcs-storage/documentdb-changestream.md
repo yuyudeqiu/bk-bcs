@@ -50,15 +50,15 @@ CMDB 原配置未指定 `mechanism` 时默认使用 `SCRAM-SHA-1`，示例网关
 示例使用 Go 1.27.4。确认可访问内部仓库，并将 `code.cwoa.net` 加入 `GOPRIVATE`。在项目模块目录执行以下命令。独立试跑可先在空目录执行 `go mod init example.com/docdb-demo`。
 
 ```bash
-go mod edit -replace=github.com/rwynn/pgchangestream=code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream@v0.0.0-20261130073908-b43ae4f70860
+go mod edit -replace=github.com/rwynn/pgchangestream=code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream@v0.0.0-20261216072919-a2333760b2e4
 ```
 
 使用 BCS 和 CMDB 采用的 Mongo Go Driver v1 适配层时，改用下面这一条命令，同时指定两个模块。两种方式任选其一。
 
 ```bash
 go mod edit \
-  -replace=github.com/rwynn/pgchangestream=code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream@v0.0.0-20261130073908-b43ae4f70860 \
-  -replace=github.com/rwynn/pgchangestream/mongov1=code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream/mongov1@v0.0.0-20261130095428-cdfb6f80527b
+  -replace=github.com/rwynn/pgchangestream=code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream@v0.0.0-20261216072919-a2333760b2e4 \
+  -replace=github.com/rwynn/pgchangestream/mongov1=code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream/mongov1@v0.0.0-20261216072919-a2333760b2e4
 ```
 
 添加代码后执行 `go mod tidy`。以上版本与 [bcs-storage 的 go.mod](../../../bcs-services/bcs-storage/go.mod) 一致。引入 `mongov1` 后，BCS 的 Mongo Go Driver 从 v1.9.0 升至 v1.17.10，原生 Mongo 读写和 Watch 也需要回归。

@@ -407,7 +407,9 @@ func (a *Store) Put(ctx context.Context, resourceType string, data operator.M, o
 
 	timeNow := time.Now()
 	if opt.Cond == nil {
-		data[opt.CreateTimeKey] = timeNow
+		if len(opt.CreateTimeKey) != 0 {
+			data[opt.CreateTimeKey] = timeNow
+		}
 		data[databaseFieldNameForDeletionFlag] = false
 		if _, err := a.mDriver.Table(resourceType).Insert(ctx, []interface{}{data}); err != nil {
 			utils.SetSpanLogTagError(span, err)

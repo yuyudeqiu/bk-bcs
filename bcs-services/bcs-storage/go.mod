@@ -10,8 +10,8 @@ replace (
 	github.com/haproxytech/client-native => github.com/abstractmj/client-native v1.2.8
 	github.com/mholt/caddy => github.com/caddyserver/caddy v0.11.1
 	github.com/micro/go-micro v1.18.0 => go-micro.dev/v4 v4.8.1
-	github.com/rwynn/pgchangestream => code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream v0.0.0-20261130073908-b43ae4f70860
-	github.com/rwynn/pgchangestream/mongov1 => code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream/mongov1 v0.0.0-20261130095428-cdfb6f80527b
+	github.com/rwynn/pgchangestream => code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream v0.0.0-20261216072919-a2333760b2e4
+	github.com/rwynn/pgchangestream/mongov1 => code.cwoa.net/rd-fy22-canway-platform-products/monstache.git/pgchangestream/mongov1 v0.0.0-20261216072919-a2333760b2e4
 	go.etcd.io/bbolt v1.3.4 => github.com/coreos/bbolt v1.3.4
 )
 
@@ -74,7 +74,6 @@ require (
 	github.com/go-openapi/jsonreference v0.20.0 // indirect
 	github.com/go-openapi/spec v0.20.9 // indirect
 	github.com/go-openapi/swag v0.19.15 // indirect
-	github.com/go-stack/stack v1.8.0 // indirect
 	github.com/gobwas/httphead v0.1.0 // indirect
 	github.com/gobwas/pool v0.2.1 // indirect
 	github.com/gobwas/ws v1.0.4 // indirect
