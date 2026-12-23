@@ -305,6 +305,152 @@ func TestClusterAndNodeManagerContracts(t *testing.T) {
 	if err := cim.UpdateClusterCloudInfo(nil); err == nil {
 		t.Fatal("expected error for nil cluster in UpdateClusterCloudInfo")
 	}
+	if nodes, err := nm.ListNodesByIP(nil, nil); err != nil || nodes != nil {
+		t.Fatalf("ListNodesByIP(empty) should return nil, nil; got %v, %v", nodes, err)
+	}
+	if _, err := nm.ListNodesByIP([]string{"127.0.0.1"}, nil); err == nil {
+		t.Fatal("expected error for non-empty ListNodesByIP")
+	}
+	if _, err := nm.GetZoneList(nil); err == nil {
+		t.Fatal("expected error for nil option in GetZoneList")
+	}
+	if _, err := clsMgr.CreateCluster(nil, nil); err == nil {
+		t.Fatal("expected error for nil cluster in CreateCluster")
+	}
+
+	vm := &VPCManager{}
+	if _, err := vm.ListVpcs("", nil); err == nil {
+		t.Fatal("expected error for nil option in ListVpcs")
+	}
+	if _, err := vm.ListSubnets("vpc-1", "", nil); err == nil {
+		t.Fatal("expected error for nil option in ListSubnets")
+	}
+	if _, err := vm.ListSecurityGroups(nil); err == nil {
+		t.Fatal("expected error for nil option in ListSecurityGroups")
+	}
+}
+
+func TestInitCloudClusterDefaultInfo(t *testing.T) {
+	mgr := &CloudInfoManager{}
+	cls := &proto.Cluster{ClusterID: "BCS-K8S-10003"}
+	opt := &cloudprovider.InitClusterConfigOption{
+		Cloud: &proto.Cloud{CloudID: cloudName, CloudProvider: cloudName},
+	}
+
+	if err := mgr.InitCloudClusterDefaultInfo(cls, opt); err != nil {
+		t.Fatalf("InitCloudClusterDefaultInfo err: %v", err)
+	}
+	if cls.ManageType != common.ClusterManageTypeManaged {
+		t.Fatalf("ManageType = %q, want %q", cls.ManageType, common.ClusterManageTypeManaged)
+	}
+	if cls.NetworkType != common.ClusterUnderlayNetwork {
+		t.Fatalf("NetworkType = %q, want %q", cls.NetworkType, common.ClusterUnderlayNetwork)
+	}
+	if cls.ClusterAdvanceSettings == nil || cls.ClusterAdvanceSettings.NetworkType != "VPC_NATIVE" {
+		t.Fatalf("unexpected ClusterAdvanceSettings: %+v", cls.ClusterAdvanceSettings)
+	}
+	if cls.ClusterAdvanceSettings.ClusterConnectSetting == nil {
+		t.Fatal("expected ClusterConnectSetting initialized")
+	}
+}
+
+func TestBuildCreateClusterTask(t *testing.T) {
+	options.SetGlobalCMOptions(&options.ClusterManagerOptions{})
+
+	taskMgrInstance := newtask()
+	works := taskMgrInstance.GetAllTask()
+	for _, step := range []string{
+		createZKSClusterStep.StepMethod,
+		checkZKSClusterStatusStep.StepMethod,
+		registerZKSClusterKubeConfigStep.StepMethod,
+	} {
+		if _, ok := works[step]; !ok {
+			t.Fatalf("missing task handler %s", step)
+		}
+	}
+
+	cls := &proto.Cluster{
+		ClusterID: "BCS-K8S-10004",
+		ProjectID: "proj-1",
+		Provider:  cloudName,
+	}
+	opt := &cloudprovider.CreateClusterOption{
+		Cloud:    &proto.Cloud{CloudID: cloudName, CloudProvider: cloudName},
+		Operator: "tester",
+	}
+
+	task, err := taskMgrInstance.BuildCreateClusterTask(cls, opt)
+	if err != nil {
+		t.Fatalf("BuildCreateClusterTask returned err: %v", err)
+	}
+
+	wantSteps := []string{
+		createZKSClusterStep.StepMethod,
+		checkZKSClusterStatusStep.StepMethod,
+		registerZKSClusterKubeConfigStep.StepMethod,
+		cloudprovider.WatchTask,
+	}
+	if len(task.StepSequence) != len(wantSteps) {
+		t.Fatalf("StepSequence = %v, want %v", task.StepSequence, wantSteps)
+	}
+	for i, stepName := range wantSteps {
+		if task.StepSequence[i] != stepName {
+			t.Fatalf("StepSequence[%d] = %q, want %q", i, task.StepSequence[i], stepName)
+		}
+		if _, ok := task.Steps[stepName]; !ok {
+			t.Fatalf("missing step definition for %q", stepName)
+		}
+	}
+	if task.CurrentStep != wantSteps[0] {
+		t.Fatalf("CurrentStep = %q, want %q", task.CurrentStep, wantSteps[0])
+	}
+	if task.CommonParams[cloudprovider.JobTypeKey.String()] != cloudprovider.CreateClusterJob.String() {
+		t.Fatalf("unexpected JobType param: %q", task.CommonParams[cloudprovider.JobTypeKey.String()])
+	}
+	if _, err = taskMgrInstance.BuildCreateClusterTask(nil, opt); err == nil {
+		t.Fatal("expected error for nil cluster")
+	}
+	if _, err = taskMgrInstance.BuildCreateClusterTask(cls, nil); err == nil {
+		t.Fatal("expected error for nil option")
+	}
+}
+
+func TestCreateAndNetworkValidateGuards(t *testing.T) {
+	v := &CloudValidateManager{}
+	validAcc := &proto.Account{SecretID: "ak-1", SecretKey: "sk-1"}
+	validOpt := &cloudprovider.CommonOption{Account: validAcc, Region: "ap-singapore-1"}
+
+	options.SetGlobalCMOptions(&options.ClusterManagerOptions{})
+	if err := v.CreateClusterValidate(&proto.CreateClusterReq{}, validOpt); err == nil {
+		t.Fatal("expected error when credential encryption is disabled")
+	}
+
+	opts := &options.ClusterManagerOptions{}
+	opts.Encrypt.Enabled = true
+	options.SetGlobalCMOptions(opts)
+	if err := v.CreateClusterValidate(&proto.CreateClusterReq{
+		CloudAccountID: "acc-1",
+		ClusterName:    "zks-cls",
+		Region:         "ap-singapore-1",
+		Master:         []string{"127.0.0.1"},
+	}, validOpt); err == nil {
+		t.Fatal("expected error when master node IPs are passed")
+	}
+	if err := v.GetCloudRegionZonesValidate(&proto.GetCloudRegionZonesRequest{Region: "ap-singapore-1"}, validAcc); err != nil {
+		t.Fatalf("expected valid zone request, got %v", err)
+	}
+	if err := v.ListCloudVpcsValidate(&proto.ListCloudVpcsRequest{}, validAcc); err != nil {
+		t.Fatalf("expected valid vpc list request, got %v", err)
+	}
+	if err := v.ListCloudSubnetsValidate(&proto.ListCloudSubnetsRequest{Region: "ap-singapore-1", VpcID: "vpc-1"}, validAcc); err != nil {
+		t.Fatalf("expected valid subnet list request, got %v", err)
+	}
+	if err := v.ListCloudSubnetsValidate(&proto.ListCloudSubnetsRequest{Region: "ap-singapore-1"}, validAcc); err == nil {
+		t.Fatal("expected error when vpcID missing in subnet validate")
+	}
+	if err := v.ListSecurityGroupsValidate(&proto.ListCloudSecurityGroupsRequest{}, validAcc); err != nil {
+		t.Fatalf("expected valid security group list request, got %v", err)
+	}
 }
 
 // mockZKS routes SDK requests to a local TLS endpoint.
