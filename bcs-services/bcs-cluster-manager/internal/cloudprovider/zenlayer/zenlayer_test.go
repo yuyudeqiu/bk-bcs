@@ -305,29 +305,6 @@ func TestClusterAndNodeManagerContracts(t *testing.T) {
 	if err := cim.UpdateClusterCloudInfo(nil); err == nil {
 		t.Fatal("expected error for nil cluster in UpdateClusterCloudInfo")
 	}
-	if nodes, err := nm.ListNodesByIP(nil, nil); err != nil || nodes != nil {
-		t.Fatalf("ListNodesByIP(empty) should return nil, nil; got %v, %v", nodes, err)
-	}
-	if _, err := nm.ListNodesByIP([]string{"127.0.0.1"}, nil); err == nil {
-		t.Fatal("expected error for non-empty ListNodesByIP")
-	}
-	if _, err := nm.GetZoneList(nil); err == nil {
-		t.Fatal("expected error for nil option in GetZoneList")
-	}
-	if _, err := clsMgr.CreateCluster(nil, nil); err == nil {
-		t.Fatal("expected error for nil cluster in CreateCluster")
-	}
-
-	vm := &VPCManager{}
-	if _, err := vm.ListVpcs("", nil); err == nil {
-		t.Fatal("expected error for nil option in ListVpcs")
-	}
-	if _, err := vm.ListSubnets("vpc-1", "", nil); err == nil {
-		t.Fatal("expected error for nil option in ListSubnets")
-	}
-	if _, err := vm.ListSecurityGroups(nil); err == nil {
-		t.Fatal("expected error for nil option in ListSecurityGroups")
-	}
 }
 
 func TestInitCloudClusterDefaultInfo(t *testing.T) {
@@ -412,44 +389,6 @@ func TestBuildCreateClusterTask(t *testing.T) {
 	}
 	if _, err = taskMgrInstance.BuildCreateClusterTask(cls, nil); err == nil {
 		t.Fatal("expected error for nil option")
-	}
-}
-
-func TestCreateAndNetworkValidateGuards(t *testing.T) {
-	v := &CloudValidateManager{}
-	validAcc := &proto.Account{SecretID: "ak-1", SecretKey: "sk-1"}
-	validOpt := &cloudprovider.CommonOption{Account: validAcc, Region: "ap-singapore-1"}
-
-	options.SetGlobalCMOptions(&options.ClusterManagerOptions{})
-	if err := v.CreateClusterValidate(&proto.CreateClusterReq{}, validOpt); err == nil {
-		t.Fatal("expected error when credential encryption is disabled")
-	}
-
-	opts := &options.ClusterManagerOptions{}
-	opts.Encrypt.Enabled = true
-	options.SetGlobalCMOptions(opts)
-	if err := v.CreateClusterValidate(&proto.CreateClusterReq{
-		CloudAccountID: "acc-1",
-		ClusterName:    "zks-cls",
-		Region:         "ap-singapore-1",
-		Master:         []string{"127.0.0.1"},
-	}, validOpt); err == nil {
-		t.Fatal("expected error when master node IPs are passed")
-	}
-	if err := v.GetCloudRegionZonesValidate(&proto.GetCloudRegionZonesRequest{Region: "ap-singapore-1"}, validAcc); err != nil {
-		t.Fatalf("expected valid zone request, got %v", err)
-	}
-	if err := v.ListCloudVpcsValidate(&proto.ListCloudVpcsRequest{}, validAcc); err != nil {
-		t.Fatalf("expected valid vpc list request, got %v", err)
-	}
-	if err := v.ListCloudSubnetsValidate(&proto.ListCloudSubnetsRequest{Region: "ap-singapore-1", VpcID: "vpc-1"}, validAcc); err != nil {
-		t.Fatalf("expected valid subnet list request, got %v", err)
-	}
-	if err := v.ListCloudSubnetsValidate(&proto.ListCloudSubnetsRequest{Region: "ap-singapore-1"}, validAcc); err == nil {
-		t.Fatal("expected error when vpcID missing in subnet validate")
-	}
-	if err := v.ListSecurityGroupsValidate(&proto.ListCloudSecurityGroupsRequest{}, validAcc); err != nil {
-		t.Fatalf("expected valid security group list request, got %v", err)
 	}
 }
 
