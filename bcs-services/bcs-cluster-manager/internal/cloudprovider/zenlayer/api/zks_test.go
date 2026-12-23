@@ -331,8 +331,8 @@ func TestBuildCreateClusterRequest(t *testing.T) {
 			ClusterName: "zks-demo",
 			Region:      "ap-singapore-1",
 			ClusterBasicSettings: &proto.ClusterBasicSetting{
-				Version:      "1.36.4-zenlayer.1",
-				ClusterLevel: "STANDARD",
+				Version:      "1.36.8-zenlayer.1",
+				ClusterLevel: "zks.cluster.usr.std",
 				ClusterTags:  map[string]string{"env": "dev"},
 			},
 			ClusterAdvanceSettings: &proto.ClusterAdvanceSetting{
@@ -384,8 +384,8 @@ func TestBuildCreateClusterRequest(t *testing.T) {
 			Region:      "ap-singapore-1",
 			VpcID:       "vpc-1",
 			ClusterBasicSettings: &proto.ClusterBasicSetting{
-				Version:      "1.36.4-zenlayer.1",
-				ClusterLevel: "STANDARD",
+				Version:      "1.36.8-zenlayer.1",
+				ClusterLevel: "zks.pro.xl",
 				SubnetID:     "sub-cls-1",
 			},
 			NetworkSettings: &proto.NetworkSetting{
