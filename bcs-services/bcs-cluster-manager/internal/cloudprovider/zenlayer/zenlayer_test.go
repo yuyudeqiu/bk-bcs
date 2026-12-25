@@ -290,6 +290,9 @@ func TestClusterAndNodeManagerContracts(t *testing.T) {
 	if _, err := clsMgr.ImportCluster(nil, nil); err == nil {
 		t.Fatal("expected error for nil cluster in ImportCluster")
 	}
+	if _, err := clsMgr.DeleteCluster(nil, nil); err == nil {
+		t.Fatal("expected error for nil cluster in DeleteCluster")
+	}
 	if _, err := clsMgr.ListCluster(nil); err == nil {
 		t.Fatal("expected error for nil option in ListCluster")
 	}
@@ -392,6 +395,55 @@ func TestBuildCreateClusterTask(t *testing.T) {
 		t.Fatal("expected error for nil cluster")
 	}
 	if _, err = taskMgrInstance.BuildCreateClusterTask(cls, nil); err == nil {
+		t.Fatal("expected error for nil option")
+	}
+}
+
+func TestBuildDeleteClusterTask(t *testing.T) {
+	taskMgrInstance := newtask()
+	works := taskMgrInstance.GetAllTask()
+	for _, step := range []string{
+		deleteZKSClusterStep.StepMethod,
+		cleanClusterDBInfoStep.StepMethod,
+	} {
+		if _, ok := works[step]; !ok {
+			t.Fatalf("missing task handler %s", step)
+		}
+	}
+
+	cls := &proto.Cluster{
+		ClusterID: "BCS-K8S-10005",
+		ProjectID: "proj-1",
+		Provider:  cloudName,
+		SystemID:  "zks-cls-789",
+	}
+	opt := &cloudprovider.DeleteClusterOption{
+		Cloud:    &proto.Cloud{CloudID: cloudName, CloudProvider: cloudName},
+		Operator: "tester",
+	}
+
+	task, err := taskMgrInstance.BuildDeleteClusterTask(cls, opt)
+	if err != nil {
+		t.Fatalf("BuildDeleteClusterTask returned err: %v", err)
+	}
+
+	wantSteps := []string{
+		deleteZKSClusterStep.StepMethod,
+		cleanClusterDBInfoStep.StepMethod,
+	}
+	if !slices.Equal(task.StepSequence, wantSteps) {
+		t.Fatalf("StepSequence = %v, want %v", task.StepSequence, wantSteps)
+	}
+	if task.CurrentStep != wantSteps[0] {
+		t.Fatalf("CurrentStep = %q, want %q", task.CurrentStep, wantSteps[0])
+	}
+	if task.CommonParams[cloudprovider.JobTypeKey.String()] != cloudprovider.DeleteClusterJob.String() {
+		t.Fatalf("unexpected JobType param: %q", task.CommonParams[cloudprovider.JobTypeKey.String()])
+	}
+	if _, err = taskMgrInstance.BuildDeleteClusterTask(nil, opt); err == nil {
+		t.Fatal("expected error for nil cluster")
+	}
+	if _, err = taskMgrInstance.BuildDeleteClusterTask(cls, nil); err == nil {
 		t.Fatal("expected error for nil option")
 	}
 }

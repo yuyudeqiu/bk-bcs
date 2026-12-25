@@ -448,3 +448,15 @@ func TestBuildCreateClusterRequest(t *testing.T) {
 		}
 	})
 }
+
+func TestIsNotFoundSDKError(t *testing.T) {
+	if !isNotFoundSDKError(zcommon.NewZenlayerCloudSdkError("RESOURCE_NOT_FOUND", "missing", "req-1")) {
+		t.Fatal("expected RESOURCE_NOT_FOUND to match")
+	}
+	if !isNotFoundSDKError(zcommon.NewZenlayerCloudSdkError("InvalidCluster.NotFound", "missing", "req-2")) {
+		t.Fatal("expected InvalidCluster.NotFound to match")
+	}
+	if isNotFoundSDKError(zcommon.NewZenlayerCloudSdkError("AUTHFAILURE_UNAUTHORIZED_OPERATION", "denied", "req-3")) {
+		t.Fatal("unexpected match for auth error")
+	}
+}
