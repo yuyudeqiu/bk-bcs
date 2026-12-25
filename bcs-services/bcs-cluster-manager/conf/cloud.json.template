@@ -92,7 +92,7 @@
         "cloudInternalEnable": false,
         "disableCreateCluster": false,
         "disableImportCluster": false,
-        "disableNodeGroup": true
+        "disableNodeGroup": false
       },
       "clusterManagement": {
         "availableVersion": ["1.36.8-zenlayer.1", "1.35.10-zenlayer.1"]

@@ -460,3 +460,156 @@ func TestIsNotFoundSDKError(t *testing.T) {
 		t.Fatal("unexpected match for auth error")
 	}
 }
+
+func TestValidateNodePoolRules(t *testing.T) {
+	// Name
+	for _, valid := range []string{"a", "pool-01", "zks-worker-a1"} {
+		if err := ValidateNodePoolName(valid); err != nil {
+			t.Fatalf("expected valid name %q, got %v", valid, err)
+		}
+	}
+	for _, bad := range []string{"", "-pool", "pool-", "Pool1", "pool_1", strings.Repeat("a", 57)} {
+		if err := ValidateNodePoolName(bad); err == nil {
+			t.Fatalf("expected invalid name %q", bad)
+		}
+	}
+
+	// Password (8~16 chars, letter + digit + allowed special char, no secret echo in err)
+	for _, valid := range []string{"Abc1234!", "Zks2026`pass", "Pass_99@ok"} {
+		if err := ValidateNodePoolPassword(valid); err != nil {
+			t.Fatalf("expected valid password, got %v", err)
+		}
+	}
+	for _, bad := range []string{"Short1!", "nodigit!!", "12345678!", "NoSpecial1", "BadChar1#", strings.Repeat("a", 15) + "1!"} {
+		err := ValidateNodePoolPassword(bad)
+		if err == nil {
+			t.Fatalf("expected invalid password %q", bad)
+		}
+		if strings.Contains(err.Error(), bad) {
+			t.Fatalf("password leaked in error message: %s", err.Error())
+		}
+	}
+
+	// Disks
+	sysOK := &proto.DataDisk{DiskType: DiskCategoryStandardNVMeSSD, DiskSize: "50"}
+	dataOK := []*proto.CloudDataDisk{
+		{DiskType: DiskCategoryBasicNVMeSSD, DiskSize: "100", AutoFormatAndMount: true, MountTarget: "/data1"},
+		{DiskType: DiskCategoryBasicNVMeSSD, DiskSize: "200", AutoFormatAndMount: true, MountTarget: "/data2"},
+		{DiskType: DiskCategoryStandardNVMeSSD, DiskSize: "100", AutoFormatAndMount: false},
+		{DiskType: DiskCategoryStandardNVMeSSD, DiskSize: "100", AutoFormatAndMount: false},
+	}
+	if err := ValidateNodePoolDisks(sysOK, dataOK, 40); err != nil {
+		t.Fatalf("expected valid disks, got %v", err)
+	}
+	if err := ValidateNodePoolDisks(&proto.DataDisk{DiskSize: "20"}, nil, 40); err == nil {
+		t.Fatal("expected error when systemDisk < minSystemDiskSize")
+	}
+	dupFormattedSize := []*proto.CloudDataDisk{
+		{DiskSize: "100", AutoFormatAndMount: true, MountTarget: "/data1"},
+		{DiskSize: "100", AutoFormatAndMount: true, MountTarget: "/data2"},
+	}
+	if err := ValidateNodePoolDisks(sysOK, dupFormattedSize, 40); err == nil {
+		t.Fatal("expected error for duplicate formatted disk sizes")
+	}
+	rawWithMount := []*proto.CloudDataDisk{
+		{DiskSize: "100", AutoFormatAndMount: false, MountTarget: "/data1"},
+	}
+	if err := ValidateNodePoolDisks(sysOK, rawWithMount, 40); err == nil {
+		t.Fatal("expected error for raw disk with mountTarget")
+	}
+
+	// Labels / Taints / Tags / InitScript
+	if err := ValidateNodePoolLabels(map[string]string{"app.example.com/role": "worker"}); err != nil {
+		t.Fatalf("expected valid label, got %v", err)
+	}
+	if err := ValidateNodePoolLabels(map[string]string{"node.kubernetes.io/role": "worker"}); err == nil {
+		t.Fatal("expected reserved label domain rejection")
+	}
+	if err := ValidateNodePoolTaints([]*proto.Taint{
+		{Key: "gpu", Value: "true", Effect: "NoSchedule"},
+		{Key: "gpu", Value: "true", Effect: "NoExecute"},
+	}); err != nil {
+		t.Fatalf("expected valid taints, got %v", err)
+	}
+	if err := ValidateNodePoolTaints([]*proto.Taint{
+		{Key: "gpu", Value: "a", Effect: "NoSchedule"},
+		{Key: "gpu", Value: "b", Effect: "NoSchedule"},
+	}); err == nil {
+		t.Fatal("expected duplicate (key, effect) taint rejection")
+	}
+	if err := ValidateNodePoolTags(map[string]string{"zks:owner": "a"}); err == nil {
+		t.Fatal("expected reserved zks: tag prefix rejection")
+	}
+	if err := ValidateNodePoolInitScriptRaw(strings.Repeat("x", MaxInitScriptBytes+1)); err == nil {
+		t.Fatal("expected oversized initScript rejection")
+	}
+	if err := ValidateNodePoolPublicNetwork(&proto.InternetAccessible{
+		PublicIPAssigned:   true,
+		InternetChargeType: PublicNetworkChargeByBandwidth,
+	}); err == nil {
+		t.Fatal("expected ByBandwidth without bandwidth > 0 to fail")
+	}
+}
+
+func TestBuildNodePoolRequests(t *testing.T) {
+	group := &proto.NodeGroup{
+		Name:             "worker-pool-1",
+		CloudNodeGroupID: "np-123",
+		NodeOS:           "img-ubuntu-1",
+		Tags:             map[string]string{"env": "prod"},
+		AutoScaling: &proto.AutoScalingGroup{
+			Zones:       []string{"ap-sg-1a"},
+			SubnetIDs:   []string{"subnet-1"},
+			MinSize:     0,
+			MaxSize:     20,
+			DesiredSize: 2,
+		},
+		LaunchTemplate: &proto.LaunchConfiguration{
+			InstanceType:     "z2a.cpu.4",
+			SecurityGroupIDs: []string{"sg-1"},
+			SystemDisk:       &proto.DataDisk{DiskType: DiskCategoryStandardNVMeSSD, DiskSize: "50"},
+			KeyPair:          &proto.KeyInfo{KeyID: "key-123"},
+			InternetAccess: &proto.InternetAccessible{
+				PublicIPAssigned:     true,
+				InternetChargeType:   PublicNetworkChargeByBandwidth,
+				InternetMaxBandwidth: "10",
+			},
+		},
+		NodeTemplate: &proto.NodeTemplate{
+			Runtime: &proto.RunTimeInfo{ContainerRuntime: "containerd", RuntimeVersion: "1.7.20"},
+			Labels:  map[string]string{"role": "app"},
+			Taints:  []*proto.Taint{{Key: "dedicated", Value: "gpu", Effect: "NoSchedule"}},
+			DataDisks: []*proto.CloudDataDisk{
+				{DiskType: DiskCategoryBasicNVMeSSD, DiskSize: "100", AutoFormatAndMount: true, MountTarget: "/data"},
+			},
+		},
+	}
+
+	createReq, err := BuildCreateNodePoolRequest("zks-cls-1", group, "", "IyEvYmluL3No\n", "tok-1")
+	if err != nil {
+		t.Fatalf("BuildCreateNodePoolRequest err: %v", err)
+	}
+	if *createReq.ClusterId != "zks-cls-1" || *createReq.NodePoolName != "worker-pool-1" ||
+		*createReq.KeyPairId != "key-123" || createReq.Password != nil || *createReq.DesiredSize != 2 ||
+		*createReq.SystemDisk.DiskSize != 50 || len(createReq.DataDisks) != 1 ||
+		*createReq.DataDisks[0].MountPoint != "/data" || *createReq.KubernetesConfig.InitScript != "IyEvYmluL3No" ||
+		createReq.PublicNetwork == nil || !*createReq.PublicNetwork.Enabled || *createReq.PublicNetwork.BandwidthMbps != 10 {
+		t.Fatalf("unexpected CreateNodePoolRequest: %+v", createReq)
+	}
+
+	// Mutually exclusive login rejected
+	if _, err = BuildCreateNodePoolRequest("zks-cls-1", group, "Pass1234!", "", ""); err == nil {
+		t.Fatal("expected error when both keyPair and password provided")
+	}
+
+	// ModifyNodePoolAttribute
+	modReq, err := BuildModifyNodePoolAttributeRequest(group)
+	if err != nil {
+		t.Fatalf("BuildModifyNodePoolAttributeRequest err: %v", err)
+	}
+	if *modReq.NodePoolId != "np-123" || *modReq.NodePoolName != "worker-pool-1" ||
+		*modReq.SubnetId != "subnet-1" || *modReq.SecurityGroupId != "sg-1" ||
+		*modReq.RuntimeVersion != "1.7.20" || len(modReq.Labels) != 1 || len(modReq.Taints) != 1 {
+		t.Fatalf("unexpected ModifyNodePoolAttributeRequest: %+v", modReq)
+	}
+}

@@ -640,3 +640,271 @@ func TestGetCluster(t *testing.T) {
 		})
 	}
 }
+
+type mockClusterStore struct {
+	store.ClusterManagerModel
+	clusters map[string]*proto.Cluster
+}
+
+func (s mockClusterStore) GetCluster(_ context.Context, id string) (*proto.Cluster, error) {
+	cls, ok := s.clusters[id]
+	if !ok {
+		return nil, io.EOF
+	}
+	return cls, nil
+}
+
+func TestNodePoolResourceQueries(t *testing.T) {
+	t.Run("ListNodeInstanceType", func(t *testing.T) {
+		opt := mockZKS(t, `{"response":{"instanceTypeQuotaSet":[
+			{"zoneId":"ap-sg-1a","instanceType":"z2a.cpu.4","instanceTypeName":"4C8G","cpuCount":4,"memory":8,"withStock":true},
+			{"zoneId":"ap-sg-1a","instanceType":"z2a.cpu.2","instanceTypeName":"2C4G","cpuCount":2,"memory":4,"withStock":false}
+		]}}`)
+		nm := &NodeManager{}
+		items, err := nm.ListNodeInstanceType(context.Background(), cloudprovider.InstanceInfo{
+			Region: "ap-sg-1", Zone: "ap-sg-1a",
+		}, &opt)
+		if err != nil || len(items) != 2 {
+			t.Fatalf("ListNodeInstanceType returned %v, %v", items, err)
+		}
+		if items[0].NodeType != "z2a.cpu.2" || items[0].Status != common.InstanceSoldOut ||
+			items[1].NodeType != "z2a.cpu.4" || items[1].Status != common.InstanceSell {
+			t.Fatalf("unexpected sorted instance types: %+v", items)
+		}
+	})
+
+	t.Run("ListDiskTypes", func(t *testing.T) {
+		opt := mockZKS(t, `{"response":{"categoryZoneSet":[
+			{"zoneId":"ap-sg-1a","categorySet":["Basic NVMe SSD","Standard NVMe SSD"]}
+		]}}`)
+		disks, err := (&NodeManager{}).ListDiskTypes(nil, []string{"ap-sg-1a"}, "", 0, 0, &opt)
+		if err != nil || len(disks) != 2 || disks[0].DiskType != api.DiskCategoryStandardNVMeSSD {
+			t.Fatalf("unexpected disk types: %+v, err=%v", disks, err)
+		}
+	})
+
+	t.Run("ListKeyPairs", func(t *testing.T) {
+		opt := mockZKS(t, `{"response":{"totalCount":1,"dataSet":[
+			{"keyId":"key-123","keyName":"prod-key","keyDescription":"ops"}
+		]}}`)
+		keys, err := (&NodeManager{}).ListKeyPairs(&cloudprovider.ListNetworksOption{CommonOption: opt})
+		if err != nil || len(keys) != 1 || keys[0].KeyID != "key-123" || keys[0].KeyName != "prod-key" {
+			t.Fatalf("unexpected key pairs: %+v, err=%v", keys, err)
+		}
+	})
+
+	t.Run("ListOsImage and ListRuntimeInfo", func(t *testing.T) {
+		oldModel := cloudprovider.GetStorageModel()
+		t.Cleanup(func() { cloudprovider.InitStorageModel(oldModel) })
+		cloudprovider.InitStorageModel(mockClusterStore{
+			clusters: map[string]*proto.Cluster{
+				"BCS-K8S-20001": {ClusterID: "BCS-K8S-20001", SystemID: "zks-cls-20001", Status: common.StatusRunning},
+			},
+		})
+		opt := mockZKS(t, `{"response":{
+			"images":[{"imageId":"img-ubuntu-1","imageName":"Ubuntu 22.04 ZKS","osName":"Ubuntu 22.04","osDistro":"Ubuntu","osVersion":"22.04","minSystemDiskSize":40}],
+			"runtimes":[{"name":"containerd","version":"1.7.13","defaultVersion":false},{"name":"containerd","version":"1.7.20","defaultVersion":true}]
+		}}`)
+
+		clsMgr := &Cluster{}
+		images, err := clsMgr.ListOsImage(common.PublicImageProvider, "BCS-K8S-20001", &opt)
+		if err != nil || len(images) != 1 || images[0].ImageID != "img-ubuntu-1" ||
+			images[0].OsCustomizeType != "minSystemDiskSize=40" {
+			t.Fatalf("unexpected images: %+v, err=%v", images, err)
+		}
+		// Non-public provider returns empty so ALL fan-out does not duplicate results.
+		emptyImages, err := clsMgr.ListOsImage(common.MarketImageProvider, "BCS-K8S-20001", &opt)
+		if err != nil || len(emptyImages) != 0 {
+			t.Fatalf("expected empty non-public images, got %+v, %v", emptyImages, err)
+		}
+
+		rts, err := (&NodeManager{}).ListRuntimeInfo(&cloudprovider.ListRuntimeInfoOption{
+			CommonOption: opt,
+			Cluster:      &proto.Cluster{SystemID: "zks-cls-20001"},
+		})
+		if err != nil || !slices.Equal(rts["containerd"], []string{"1.7.20", "1.7.13"}) {
+			t.Fatalf("unexpected runtimes: %+v, err=%v", rts, err)
+		}
+	})
+}
+
+func TestNodePoolValidate(t *testing.T) {
+	oldOpts := options.GetGlobalCMOptions()
+	oldModel := cloudprovider.GetStorageModel()
+	t.Cleanup(func() {
+		options.SetGlobalCMOptions(oldOpts)
+		cloudprovider.InitStorageModel(oldModel)
+	})
+	cmOpts := &options.ClusterManagerOptions{}
+	cmOpts.Encrypt.Enabled = true
+	options.SetGlobalCMOptions(cmOpts)
+	cloudprovider.InitStorageModel(mockClusterStore{
+		clusters: map[string]*proto.Cluster{
+			"BCS-K8S-20001": {ClusterID: "BCS-K8S-20001", SystemID: "zks-cls-20001", Status: common.StatusRunning},
+		},
+	})
+
+	opt := mockZKS(t, `{"response":{
+		"images":[{"imageId":"img-ubuntu-1","minSystemDiskSize":40}],
+		"runtimes":[{"name":"containerd","version":"1.7.20","defaultVersion":true}]
+	}}`)
+	v := &CloudValidateManager{}
+	acc := opt.Account
+
+	if err := v.ListKeyPairsValidate(&proto.ListKeyPairsRequest{}, acc); err != nil {
+		t.Fatalf("ListKeyPairsValidate err: %v", err)
+	}
+	if err := v.ListInstanceTypeValidate(&proto.ListCloudInstanceTypeRequest{Zone: "ap-sg-1a"}, acc); err != nil {
+		t.Fatalf("ListInstanceTypeValidate err: %v", err)
+	}
+	if err := v.ListInstanceTypeValidate(&proto.ListCloudInstanceTypeRequest{}, acc); err == nil {
+		t.Fatal("expected error when both zone and region are empty")
+	}
+	if err := v.ListCloudOsImageValidate(&proto.ListCloudOsImageRequest{ClusterID: "BCS-K8S-20001"}, acc); err != nil {
+		t.Fatalf("ListCloudOsImageValidate err: %v", err)
+	}
+	if err := v.ListCloudOsImageValidate(&proto.ListCloudOsImageRequest{}, acc); err == nil {
+		t.Fatal("expected error when clusterID is empty")
+	}
+
+	validReq := func() *proto.CreateNodeGroupRequest {
+		return &proto.CreateNodeGroupRequest{
+			Name:      "worker-pool-1",
+			ClusterID: "BCS-K8S-20001",
+			Region:    "ap-sg-1",
+			NodeOS:    "img-ubuntu-1",
+			AutoScaling: &proto.AutoScalingGroup{
+				Zones:       []string{"ap-sg-1a"},
+				SubnetIDs:   []string{"subnet-1"},
+				MinSize:     0,
+				MaxSize:     10,
+				DesiredSize: 2,
+			},
+			LaunchTemplate: &proto.LaunchConfiguration{
+				InstanceType:     "z2a.cpu.4",
+				SecurityGroupIDs: []string{"sg-1"},
+				SystemDisk:       &proto.DataDisk{DiskType: api.DiskCategoryStandardNVMeSSD, DiskSize: "50"},
+				KeyPair:          &proto.KeyInfo{KeyID: "key-123"},
+			},
+			NodeTemplate: &proto.NodeTemplate{
+				Runtime: &proto.RunTimeInfo{ContainerRuntime: "containerd", RuntimeVersion: "1.7.20"},
+			},
+		}
+	}
+
+	if err := v.CreateNodeGroupValidate(validReq(), &opt); err != nil {
+		t.Fatalf("expected valid CreateNodeGroupValidate, got %v", err)
+	}
+
+	// Size > 50 rejected
+	reqOverCap := validReq()
+	reqOverCap.AutoScaling.MaxSize = 51
+	if err := v.CreateNodeGroupValidate(reqOverCap, &opt); err == nil {
+		t.Fatal("expected error for maxSize > 50")
+	}
+
+	// Both keyPair and password rejected
+	reqBothLogin := validReq()
+	reqBothLogin.LaunchTemplate.InitLoginPassword = "Pass1234!"
+	if err := v.CreateNodeGroupValidate(reqBothLogin, &opt); err == nil {
+		t.Fatal("expected error when both keyPair and password set")
+	}
+
+	// System disk smaller than image minSystemDiskSize rejected
+	reqSmallDisk := validReq()
+	reqSmallDisk.LaunchTemplate.SystemDisk.DiskSize = "20"
+	if err := v.CreateNodeGroupValidate(reqSmallDisk, &opt); err == nil {
+		t.Fatal("expected error when systemDisk < image minSystemDiskSize")
+	}
+}
+
+func TestNodeGroupManagerAndTasks(t *testing.T) {
+	oldModel := cloudprovider.GetStorageModel()
+	t.Cleanup(func() { cloudprovider.InitStorageModel(oldModel) })
+	cloudprovider.InitStorageModel(nil)
+
+	taskMgrInstance := newtask()
+	works := taskMgrInstance.GetAllTask()
+	for _, step := range []string{
+		createZKSNodeGroupStep.StepMethod,
+		checkZKSNodeGroupStatusStep.StepMethod,
+		updateZKSNodeGroupStep.StepMethod,
+		scaleZKSNodeGroupStep.StepMethod,
+		checkZKSScaleNodesStep.StepMethod,
+		cleanZKSNodeGroupNodesStep.StepMethod,
+		deleteZKSNodeGroupStep.StepMethod,
+	} {
+		if _, ok := works[step]; !ok {
+			t.Fatalf("missing nodegroup task handler %s", step)
+		}
+	}
+
+	cls := &proto.Cluster{ClusterID: "BCS-K8S-30001", ProjectID: "proj-1", Provider: cloudName}
+	cloud := &proto.Cloud{CloudID: cloudName, CloudProvider: cloudName}
+	group := &proto.NodeGroup{
+		NodeGroupID:      "BCS-NG-30001",
+		CloudNodeGroupID: "np-30001",
+		Name:             "worker-pool-1",
+		ClusterID:        cls.ClusterID,
+		ProjectID:        cls.ProjectID,
+		Provider:         cloudName,
+		Creator:          "tester",
+		Updater:          "tester",
+		AutoScaling: &proto.AutoScalingGroup{
+			MinSize:     0,
+			MaxSize:     20,
+			DesiredSize: 2,
+		},
+	}
+
+	createTask, err := taskMgrInstance.BuildCreateNodeGroupTask(group, &cloudprovider.CreateNodeGroupOption{Cluster: cls})
+	if err != nil || createTask.StepSequence[0] != createZKSNodeGroupStep.StepMethod ||
+		createTask.StepSequence[1] != checkZKSNodeGroupStatusStep.StepMethod {
+		t.Fatalf("unexpected create nodegroup task: %+v, err=%v", createTask, err)
+	}
+
+	scaleTask, err := taskMgrInstance.BuildUpdateDesiredNodesTask(3, group, &cloudprovider.UpdateDesiredNodeOption{
+		Cluster: cls, Operator: "tester", Manual: true,
+	})
+	if err != nil || !slices.Equal(scaleTask.StepSequence, []string{
+		scaleZKSNodeGroupStep.StepMethod, checkZKSScaleNodesStep.StepMethod,
+	}) || scaleTask.CommonParams[cloudprovider.ScalingNodesNumKey.String()] != "3" {
+		t.Fatalf("unexpected scale task: %+v, err=%v", scaleTask, err)
+	}
+
+	cleanTask, err := taskMgrInstance.BuildCleanNodesInGroupTask([]*proto.Node{
+		{NodeID: "inst-1", InnerIP: "10.0.0.1"},
+	}, group, &cloudprovider.CleanNodesOption{Cluster: cls, Cloud: cloud, Operator: "tester"})
+	if err != nil || cleanTask.CommonParams[cloudprovider.NodeIPsKey.String()] != "10.0.0.1" {
+		t.Fatalf("unexpected clean task: %+v, err=%v", cleanTask, err)
+	}
+
+	delTask, err := taskMgrInstance.BuildDeleteNodeGroupTask(group, nil, &cloudprovider.DeleteNodeGroupOption{
+		Cluster: cls, Operator: "tester",
+	})
+	if err != nil || delTask.StepSequence[0] != deleteZKSNodeGroupStep.StepMethod {
+		t.Fatalf("unexpected delete task: %+v, err=%v", delTask, err)
+	}
+
+	updTask, err := taskMgrInstance.BuildUpdateNodeGroupTask(group, &cloudprovider.CommonOption{})
+	if err != nil || !slices.Equal(updTask.StepSequence, []string{updateZKSNodeGroupStep.StepMethod}) {
+		t.Fatalf("unexpected update task: %+v, err=%v", updTask, err)
+	}
+
+	// UpdateDesiredNodes delta & bounds
+	ngMgr := &NodeGroup{}
+	scaleOpt := &cloudprovider.UpdateDesiredNodeOption{Cluster: cls, Cloud: cloud}
+	resp, err := ngMgr.UpdateDesiredNodes(5, group, scaleOpt)
+	if err != nil || resp.ScalingUp != 3 {
+		t.Fatalf("UpdateDesiredNodes(5) = %+v, %v; want ScalingUp=3", resp, err)
+	}
+	if _, err = ngMgr.UpdateDesiredNodes(2, group, scaleOpt); err == nil {
+		t.Fatal("expected error when desired <= current")
+	}
+	if _, err = ngMgr.UpdateDesiredNodes(51, group, scaleOpt); err == nil {
+		t.Fatal("expected error when desired > 50")
+	}
+	if _, err = ngMgr.UpdateDesiredNodes(21, group, scaleOpt); err == nil {
+		t.Fatal("expected error when desired > maxSize")
+	}
+}
