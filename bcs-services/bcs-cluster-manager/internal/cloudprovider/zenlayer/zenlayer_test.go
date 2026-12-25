@@ -26,6 +26,7 @@ import (
 
 	proto "github.com/Tencent/bk-bcs/bcs-services/bcs-cluster-manager/api/clustermanager"
 	"github.com/Tencent/bk-bcs/bcs-services/bcs-cluster-manager/internal/cloudprovider"
+	"github.com/Tencent/bk-bcs/bcs-services/bcs-cluster-manager/internal/cloudprovider/zenlayer/api"
 	"github.com/Tencent/bk-bcs/bcs-services/bcs-cluster-manager/internal/common"
 	"github.com/Tencent/bk-bcs/bcs-services/bcs-cluster-manager/internal/options"
 	"github.com/Tencent/bk-bcs/bcs-services/bcs-cluster-manager/internal/store"
@@ -56,8 +57,8 @@ func TestCloudAccountValidateGuards(t *testing.T) {
 }
 
 func TestSyncClusterMetaFromZKS(t *testing.T) {
-	syncClusterMetaFromZKS(nil, &zks.ClusterInfo{}, nil)
-	syncClusterMetaFromZKS(&proto.Cluster{}, nil, nil)
+	api.SyncClusterMetaFromZKS(nil, &zks.ClusterInfo{}, nil)
+	api.SyncClusterMetaFromZKS(&proto.Cluster{}, nil, nil)
 
 	module := &proto.ClusterModule{WorkerModuleID: "101", WorkerModuleName: "worker"}
 	nodeSettings := &proto.NodeSetting{DockerGraphPath: "/data/docker"}
@@ -95,7 +96,7 @@ func TestSyncClusterMetaFromZKS(t *testing.T) {
 	}
 	area := &proto.CloudArea{BkCloudID: 1}
 
-	syncClusterMetaFromZKS(cls, info, area)
+	api.SyncClusterMetaFromZKS(cls, info, area)
 
 	if cls.SystemID != "zks-cls-123" {
 		t.Fatalf("SystemID = %q, want zks-cls-123", cls.SystemID)
@@ -141,7 +142,7 @@ func TestSyncClusterMetaFromZKS(t *testing.T) {
 
 	// Partial ZKS response must preserve previously persisted DB metadata.
 	connect.Domain = "example.invalid"
-	syncClusterMetaFromZKS(cls, &zks.ClusterInfo{ClusterId: strPtr("zks-cls-123")}, nil)
+	api.SyncClusterMetaFromZKS(cls, &zks.ClusterInfo{ClusterId: strPtr("zks-cls-123")}, nil)
 	if cls.VpcID != "vpc-abc" || cls.ClusterBasicSettings.Version != "1.30.2" ||
 		cls.ClusterBasicSettings.ClusterLevel != "L20" || cls.ClusterBasicSettings.Area != area ||
 		cls.ClusterBasicSettings.Module != module || cls.ClusterBasicSettings.SubnetID != "subnet-1" ||
@@ -158,7 +159,7 @@ func TestSyncClusterMetaFromZKS(t *testing.T) {
 	}
 
 	// Explicit empty PodSubnets clears EniSubnetIDs, and InitVersion is used when CurrentVersion is empty.
-	syncClusterMetaFromZKS(cls, &zks.ClusterInfo{
+	api.SyncClusterMetaFromZKS(cls, &zks.ClusterInfo{
 		InitVersion: strPtr("1.31.0"),
 		PodSubnets:  []*zks.ClusterPodSubnet{},
 	}, nil)
@@ -169,7 +170,7 @@ func TestSyncClusterMetaFromZKS(t *testing.T) {
 
 	// Fresh cluster with unknown endpoint/securityGroup must not allocate an empty ClusterConnectSetting.
 	fresh := &proto.Cluster{ClusterID: "BCS-K8S-10009"}
-	syncClusterMetaFromZKS(fresh, &zks.ClusterInfo{ClusterId: strPtr("zks-fresh")}, nil)
+	api.SyncClusterMetaFromZKS(fresh, &zks.ClusterInfo{ClusterId: strPtr("zks-fresh")}, nil)
 	if fresh.ClusterAdvanceSettings.ClusterConnectSetting != nil {
 		t.Fatalf("expected nil ClusterConnectSetting when ZKS omits endpoint/sg, got %+v",
 			fresh.ClusterAdvanceSettings.ClusterConnectSetting)
@@ -277,6 +278,9 @@ func TestValidateParameterGuards(t *testing.T) {
 
 func TestClusterAndNodeManagerContracts(t *testing.T) {
 	clsMgr := &Cluster{}
+	if err := clsMgr.CheckHighAvailabilityMasterNodes(nil, nil, nil); err != nil {
+		t.Fatalf("CheckHighAvailabilityMasterNodes should return nil, got %v", err)
+	}
 	if err := clsMgr.AppendCloudNodeInfo(context.Background(), nil, nil); err != nil {
 		t.Fatalf("AppendCloudNodeInfo should return nil, got %v", err)
 	}

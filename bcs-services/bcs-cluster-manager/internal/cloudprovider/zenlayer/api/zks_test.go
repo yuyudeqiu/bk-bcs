@@ -410,6 +410,29 @@ func TestBuildCreateClusterRequest(t *testing.T) {
 		}
 	})
 
+	t.Run("labels preferred over clusterTags", func(t *testing.T) {
+		cls := &proto.Cluster{
+			ClusterName: "zks-labels",
+			Region:      "ap-singapore-1",
+			Labels:      map[string]string{"team": "bcs", "env": "prod"},
+			ClusterBasicSettings: &proto.ClusterBasicSetting{
+				Version:      "1.36.8-zenlayer.1",
+				ClusterLevel: "zks.cluster.usr.std",
+				ClusterTags:  map[string]string{"env": "legacy"},
+			},
+		}
+
+		req, err := BuildCreateClusterRequest(cls, "", false)
+		if err != nil {
+			t.Fatalf("BuildCreateClusterRequest err: %v", err)
+		}
+		if req.Tags == nil || len(req.Tags.Tags) != 2 ||
+			*req.Tags.Tags[0].Key != "env" || *req.Tags.Tags[0].Value != "prod" ||
+			*req.Tags.Tags[1].Key != "team" || *req.Tags.Tags[1].Value != "bcs" {
+			t.Fatalf("expected top-level labels sorted, got %+v", req.Tags)
+		}
+	})
+
 	t.Run("invalid natGatewayEnabled", func(t *testing.T) {
 		cls := &proto.Cluster{
 			ClusterName: "zks-bad-nat",
