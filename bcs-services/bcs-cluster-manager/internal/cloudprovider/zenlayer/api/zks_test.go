@@ -549,6 +549,18 @@ func TestValidateNodePoolRules(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected ByBandwidth without bandwidth > 0 to fail")
 	}
+	if err := ValidateNodePoolPublicNetwork(&proto.InternetAccessible{
+		PublicIPAssigned:   true,
+		InternetChargeType: "ByTraffic",
+	}); err == nil {
+		t.Fatal("expected unsupported internetChargeType ByTraffic to fail")
+	}
+	if err := ValidateNodePoolPublicNetwork(&proto.InternetAccessible{
+		PublicIPAssigned:   true,
+		InternetChargeType: PublicNetworkChargeByTrafficPackage,
+	}); err != nil {
+		t.Fatalf("expected ByTrafficPackage to pass, got %v", err)
+	}
 }
 
 func TestBuildNodePoolRequests(t *testing.T) {

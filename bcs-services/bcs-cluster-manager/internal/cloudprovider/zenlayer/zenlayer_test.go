@@ -907,4 +907,10 @@ func TestNodeGroupManagerAndTasks(t *testing.T) {
 	if _, err = ngMgr.UpdateDesiredNodes(21, group, scaleOpt); err == nil {
 		t.Fatal("expected error when desired > maxSize")
 	}
+
+	// CheckClusterCidrAvailable delegates CIDR check to ZKS
+	clsMgrInstance := &Cluster{}
+	if ok, err := clsMgrInstance.CheckClusterCidrAvailable(cls, &cloudprovider.CheckClusterCIDROption{}); !ok || err != nil {
+		t.Fatalf("CheckClusterCidrAvailable = (%v, %v); want (true, nil)", ok, err)
+	}
 }
