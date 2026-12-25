@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/Tencent/bk-bcs/bcs-common/common/modules"
+	zec "github.com/zenlayer/zenlayercloud-sdk-go/zenlayercloud/zec20250901"
 	zks "github.com/zenlayer/zenlayercloud-sdk-go/zenlayercloud/zks20261201"
 
 	proto "github.com/Tencent/bk-bcs/bcs-services/bcs-cluster-manager/api/clustermanager"
@@ -311,6 +312,35 @@ func TestClusterAndNodeManagerContracts(t *testing.T) {
 	}
 	if err := cim.UpdateClusterCloudInfo(nil); err == nil {
 		t.Fatal("expected error for nil cluster in UpdateClusterCloudInfo")
+	}
+
+	vm := &VPCManager{}
+	if _, err := vm.CheckConflictInVpcCidr("vpc-1", "10.96.0.0/16", nil); err == nil {
+		t.Fatal("expected error for nil option in CheckConflictInVpcCidr")
+	}
+}
+
+func TestFindOverlappingIPv4CIDRs(t *testing.T) {
+	vpc := &zec.VpcInfo{
+		CidrBlock:           strPtr("10.0.0.0/16"),
+		SecondaryCidrBlocks: []string{"172.16.0.0/16"},
+	}
+	occupied := collectZECVpcCIDRs(vpc)
+
+	target, err := parseIPv4CIDR("10.0.1.0/24")
+	if err != nil {
+		t.Fatalf("parseIPv4CIDR err: %v", err)
+	}
+	if conflicts := findOverlappingIPv4CIDRs(target, occupied); !slices.Equal(conflicts, []string{"10.0.0.0/16"}) {
+		t.Fatalf("unexpected conflicts: %v", conflicts)
+	}
+
+	nonOverlap, err := parseIPv4CIDR("10.96.0.0/16")
+	if err != nil {
+		t.Fatalf("parseIPv4CIDR err: %v", err)
+	}
+	if conflicts := findOverlappingIPv4CIDRs(nonOverlap, occupied); len(conflicts) != 0 {
+		t.Fatalf("expected no conflicts, got %v", conflicts)
 	}
 }
 
