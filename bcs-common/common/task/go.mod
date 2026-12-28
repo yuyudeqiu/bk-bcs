@@ -2,6 +2,8 @@ module github.com/Tencent/bk-bcs/bcs-common/common/task
 
 go 1.21
 
+replace github.com/Tencent/bk-bcs/bcs-common => ../..
+
 require (
 	github.com/RichardKnop/machinery/v2 v2.0.13
 	github.com/Tencent/bk-bcs/bcs-common v0.0.0-20240803071244-414878b26fa9

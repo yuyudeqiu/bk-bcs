@@ -33,15 +33,21 @@ type EtcdConfig struct {
 
 // MongoConfig mongo db config
 type MongoConfig struct {
-	Address        string `yaml:"address"`
-	Replicaset     string `yaml:"replicaset"`
-	ConnectTimeout uint   `yaml:"connecttimeout"`
-	Database       string `yaml:"database"`
-	Username       string `yaml:"username"`
-	Password       string `yaml:"password"`
-	MaxPoolSize    uint   `yaml:"maxpoolsize"`
-	MinPoolSize    uint   `yaml:"minpoolsize"`
-	Encrypted      bool   `yaml:"encrypted"`
+	Address               string `yaml:"address"`
+	Replicaset            string `yaml:"replicaset"`
+	ConnectTimeout        uint   `yaml:"connecttimeout"`
+	Database              string `yaml:"database"`
+	Username              string `yaml:"username"`
+	Password              string `yaml:"password"`
+	MaxPoolSize           uint   `yaml:"maxpoolsize"`
+	MinPoolSize           uint   `yaml:"minpoolsize"`
+	Encrypted             bool   `yaml:"encrypted"`
+	TLSEnabled            bool   `yaml:"tlsEnabled"`
+	TLSCAFile             string `yaml:"tlsCAFile"`
+	TLSCertFile           string `yaml:"tlsCertFile"`
+	TLSKeyFile            string `yaml:"tlsKeyFile"`
+	TLSKeyPassword        string `yaml:"tlsKeyPassword"`
+	TLSInsecureSkipVerify bool   `yaml:"tlsInsecureSkipVerify"`
 }
 
 // ServerConfig 服务的配置

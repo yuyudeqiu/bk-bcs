@@ -75,14 +75,20 @@ type TunnelConfig struct {
 
 // MongoConfig option for mongo
 type MongoConfig struct {
-	Address        string `json:"address"`
-	Replicaset     string `json:"replicaset"`
-	ConnectTimeout uint   `json:"connecttimeout"`
-	Database       string `json:"database"`
-	Username       string `json:"username"`
-	Password       string `json:"password"`
-	MaxPoolSize    uint   `json:"maxpoolsize"`
-	MinPoolSize    uint   `json:"minpoolsize"`
+	Address               string `json:"address"`
+	Replicaset            string `json:"replicaset"`
+	ConnectTimeout        uint   `json:"connecttimeout"`
+	Database              string `json:"database"`
+	Username              string `json:"username"`
+	Password              string `json:"password"`
+	MaxPoolSize           uint   `json:"maxpoolsize"`
+	MinPoolSize           uint   `json:"minpoolsize"`
+	TLSEnabled            bool   `json:"tlsEnabled"`
+	TLSCAFile             string `json:"tlsCAFile"`
+	TLSCertFile           string `json:"tlsCertFile"`
+	TLSKeyFile            string `json:"tlsKeyFile"`
+	TLSKeyPassword        string `json:"tlsKeyPassword"`
+	TLSInsecureSkipVerify bool   `json:"tlsInsecureSkipVerify"`
 }
 
 // BrokerConfig option for dispatch task broker

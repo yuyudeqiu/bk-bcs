@@ -303,6 +303,21 @@ func (a *APIResource) parseMongodb(key string, dbConf *conf.Config) error {
 		return err
 	}
 
+	tlsEnabled := false
+	if raw := strings.TrimSpace(dbConf.Read(key, "TLSEnabled")); raw != "" {
+		tlsEnabled, err = strconv.ParseBool(raw)
+		if err != nil {
+			return fmt.Errorf("invalid TLSEnabled %q for %s: %w", raw, key, err)
+		}
+	}
+	tlsInsecureSkipVerify := false
+	if raw := strings.TrimSpace(dbConf.Read(key, "TLSInsecureSkipVerify")); raw != "" {
+		tlsInsecureSkipVerify, err = strconv.ParseBool(raw)
+		if err != nil {
+			return fmt.Errorf("invalid TLSInsecureSkipVerify %q for %s: %w", raw, key, err)
+		}
+	}
+
 	mongoOptions := &mongo.Options{
 		Hosts:                 strings.Split(address, ","),
 		Replicaset:            replicaset,
@@ -312,6 +327,12 @@ func (a *APIResource) parseMongodb(key string, dbConf *conf.Config) error {
 		Password:              password,
 		MaxPoolSize:           uint64(maxPoolSize),
 		MinPoolSize:           uint64(minPoolSize),
+		TLSEnabled:            tlsEnabled,
+		TLSCAFile:             strings.TrimSpace(dbConf.Read(key, "TLSCAFile")),
+		TLSCertFile:           strings.TrimSpace(dbConf.Read(key, "TLSCertFile")),
+		TLSKeyFile:            strings.TrimSpace(dbConf.Read(key, "TLSKeyFile")),
+		TLSKeyPassword:        dbConf.Read(key, "TLSKeyPassword"),
+		TLSInsecureSkipVerify: tlsInsecureSkipVerify,
 	}
 
 	mongoDB, err := mongo.NewDB(mongoOptions)

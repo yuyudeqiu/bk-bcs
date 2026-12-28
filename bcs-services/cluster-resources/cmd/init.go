@@ -520,6 +520,12 @@ func (crSvc *clusterResourcesService) initModel() error {
 		MaxPoolSize:           uint64(crSvc.conf.Mongo.MaxPoolSize),
 		MinPoolSize:           uint64(crSvc.conf.Mongo.MinPoolSize),
 		Monitor:               otelmongo.NewMonitor(),
+		TLSEnabled:            crSvc.conf.Mongo.TLSEnabled,
+		TLSCAFile:             crSvc.conf.Mongo.TLSCAFile,
+		TLSCertFile:           crSvc.conf.Mongo.TLSCertFile,
+		TLSKeyFile:            crSvc.conf.Mongo.TLSKeyFile,
+		TLSKeyPassword:        crSvc.conf.Mongo.TLSKeyPassword,
+		TLSInsecureSkipVerify: crSvc.conf.Mongo.TLSInsecureSkipVerify,
 	}
 
 	// init mongo db

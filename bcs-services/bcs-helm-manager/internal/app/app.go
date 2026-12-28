@@ -228,6 +228,12 @@ func (hm *HelmManager) initModel() error {
 		Password:              password,
 		MaxPoolSize:           uint64(hm.opt.Mongo.MaxPoolSize),
 		MinPoolSize:           uint64(hm.opt.Mongo.MinPoolSize),
+		TLSEnabled:            hm.opt.Mongo.TLSEnabled,
+		TLSCAFile:             hm.opt.Mongo.TLSCAFile,
+		TLSCertFile:           hm.opt.Mongo.TLSCertFile,
+		TLSKeyFile:            hm.opt.Mongo.TLSKeyFile,
+		TLSKeyPassword:        hm.opt.Mongo.TLSKeyPassword,
+		TLSInsecureSkipVerify: hm.opt.Mongo.TLSInsecureSkipVerify,
 	}
 	hm.mongoOptions = mongoOptions
 

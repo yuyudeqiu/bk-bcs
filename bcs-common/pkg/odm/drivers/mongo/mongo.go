@@ -42,6 +42,13 @@ type Options struct {
 	Hosts                 []string
 	Replicaset            string
 	Monitor               *event.CommandMonitor
+	// TLS options (optional; zero value keeps plain TCP connections).
+	TLSEnabled            bool
+	TLSCAFile             string
+	TLSCertFile           string
+	TLSKeyFile            string
+	TLSKeyPassword        string
+	TLSInsecureSkipVerify bool
 }
 
 // DB mongodb
@@ -76,6 +83,13 @@ func NewDB(opt *Options) (*DB, error) {
 	}
 	if opt.MinPoolSize != 0 {
 		mCliOpt.MinPoolSize = &opt.MinPoolSize
+	}
+	tlsCfg, err := BuildTLSConfig(opt)
+	if err != nil {
+		return nil, err
+	}
+	if tlsCfg != nil {
+		mCliOpt.TLSConfig = tlsCfg
 	}
 	var timeoutDuration time.Duration
 	if opt.ConnectTimeoutSeconds != 0 {

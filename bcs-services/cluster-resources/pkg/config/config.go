@@ -15,8 +15,10 @@ package config
 
 import (
 	"crypto/rsa"
+	"fmt"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -188,6 +190,32 @@ func (c *ClusterResourcesConf) initMongo() error {
 	if c.Mongo.Password == "" {
 		c.Mongo.Password = envs.MongoPassword
 	}
+	if !c.Mongo.TLSEnabled && envs.MongoTLSEnabled != "" {
+		enabled, err := strconv.ParseBool(envs.MongoTLSEnabled)
+		if err != nil {
+			return fmt.Errorf("invalid MONGO_TLS_ENABLED %q: %w", envs.MongoTLSEnabled, err)
+		}
+		c.Mongo.TLSEnabled = enabled
+	}
+	if c.Mongo.TLSCAFile == "" {
+		c.Mongo.TLSCAFile = envs.MongoTLSCAFile
+	}
+	if c.Mongo.TLSCertFile == "" {
+		c.Mongo.TLSCertFile = envs.MongoTLSCertFile
+	}
+	if c.Mongo.TLSKeyFile == "" {
+		c.Mongo.TLSKeyFile = envs.MongoTLSKeyFile
+	}
+	if c.Mongo.TLSKeyPassword == "" {
+		c.Mongo.TLSKeyPassword = envs.MongoTLSKeyPassword
+	}
+	if !c.Mongo.TLSInsecureSkipVerify && envs.MongoTLSInsecureSkipVerify != "" {
+		skipVerify, err := strconv.ParseBool(envs.MongoTLSInsecureSkipVerify)
+		if err != nil {
+			return fmt.Errorf("invalid MONGO_TLS_INSECURE_SKIP_VERIFY %q: %w", envs.MongoTLSInsecureSkipVerify, err)
+		}
+		c.Mongo.TLSInsecureSkipVerify = skipVerify
+	}
 	return nil
 }
 
@@ -333,16 +361,22 @@ type RedisConf struct {
 
 // MongoConfig option for mongo
 type MongoConfig struct {
-	Address        string `json:"address" yaml:"address"`
-	Replicaset     string `json:"replicaset" yaml:"replicaset"`
-	ConnectTimeout uint   `json:"connectTimeout" yaml:"connectTimeout"`
-	AuthDatabase   string `json:"authDatabase" yaml:"authDatabase"`
-	Database       string `json:"database" yaml:"database"`
-	Username       string `json:"username" yaml:"username"`
-	Password       string `json:"password" yaml:"password"`
-	MaxPoolSize    uint   `json:"maxPoolSize" yaml:"maxPoolSize"`
-	MinPoolSize    uint   `json:"minPoolSize" yaml:"minPoolSize"`
-	Encrypted      bool   `json:"encrypted" yaml:"encrypted"`
+	Address               string `json:"address" yaml:"address"`
+	Replicaset            string `json:"replicaset" yaml:"replicaset"`
+	ConnectTimeout        uint   `json:"connectTimeout" yaml:"connectTimeout"`
+	AuthDatabase          string `json:"authDatabase" yaml:"authDatabase"`
+	Database              string `json:"database" yaml:"database"`
+	Username              string `json:"username" yaml:"username"`
+	Password              string `json:"password" yaml:"password"`
+	MaxPoolSize           uint   `json:"maxPoolSize" yaml:"maxPoolSize"`
+	MinPoolSize           uint   `json:"minPoolSize" yaml:"minPoolSize"`
+	Encrypted             bool   `json:"encrypted" yaml:"encrypted"`
+	TLSEnabled            bool   `json:"tlsEnabled" yaml:"tlsEnabled"`
+	TLSCAFile             string `json:"tlsCAFile" yaml:"tlsCAFile"`
+	TLSCertFile           string `json:"tlsCertFile" yaml:"tlsCertFile"`
+	TLSKeyFile            string `json:"tlsKeyFile" yaml:"tlsKeyFile"`
+	TLSKeyPassword        string `json:"tlsKeyPassword" yaml:"tlsKeyPassword"`
+	TLSInsecureSkipVerify bool   `json:"tlsInsecureSkipVerify" yaml:"tlsInsecureSkipVerify"`
 }
 
 // GlobalConf 全局配置，可在业务逻辑中使用

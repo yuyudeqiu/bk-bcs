@@ -58,16 +58,22 @@ type ServerConfig struct {
 
 // MongoConfig option for mongo
 type MongoConfig struct {
-	Address        string `json:"address" yaml:"address"`
-	Replicaset     string `json:"replicaset" yaml:"replicaset"`
-	ConnectTimeout uint   `json:"connectTimeout" yaml:"connectTimeout"`
-	AuthDatabase   string `json:"authDatabase" yaml:"authDatabase"`
-	Database       string `json:"database" yaml:"database"`
-	Username       string `json:"username" yaml:"username"`
-	Password       string `json:"password" yaml:"password"`
-	MaxPoolSize    uint   `json:"maxPoolSize" yaml:"maxPoolSize"`
-	MinPoolSize    uint   `json:"minPoolSize" yaml:"minPoolSize"`
-	Encrypted      bool   `json:"encrypted" yaml:"encrypted"`
+	Address               string `json:"address" yaml:"address"`
+	Replicaset            string `json:"replicaset" yaml:"replicaset"`
+	ConnectTimeout        uint   `json:"connectTimeout" yaml:"connectTimeout"`
+	AuthDatabase          string `json:"authDatabase" yaml:"authDatabase"`
+	Database              string `json:"database" yaml:"database"`
+	Username              string `json:"username" yaml:"username"`
+	Password              string `json:"password" yaml:"password"`
+	MaxPoolSize           uint   `json:"maxPoolSize" yaml:"maxPoolSize"`
+	MinPoolSize           uint   `json:"minPoolSize" yaml:"minPoolSize"`
+	Encrypted             bool   `json:"encrypted" yaml:"encrypted"`
+	TLSEnabled            bool   `json:"tlsEnabled" yaml:"tlsEnabled"`
+	TLSCAFile             string `json:"tlsCAFile" yaml:"tlsCAFile"`
+	TLSCertFile           string `json:"tlsCertFile" yaml:"tlsCertFile"`
+	TLSKeyFile            string `json:"tlsKeyFile" yaml:"tlsKeyFile"`
+	TLSKeyPassword        string `json:"tlsKeyPassword" yaml:"tlsKeyPassword"`
+	TLSInsecureSkipVerify bool   `json:"tlsInsecureSkipVerify" yaml:"tlsInsecureSkipVerify"`
 }
 
 // RepoConfig option for repo platform

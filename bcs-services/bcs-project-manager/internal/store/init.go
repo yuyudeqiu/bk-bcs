@@ -60,6 +60,12 @@ func NewMongo(conf *config.MongoConfig) *mongo.DB {
 		Password:              password,
 		MaxPoolSize:           uint64(conf.MaxPoolSize),
 		MinPoolSize:           uint64(conf.MinPoolSize),
+		TLSEnabled:            conf.TLSEnabled,
+		TLSCAFile:             conf.TLSCAFile,
+		TLSCertFile:           conf.TLSCertFile,
+		TLSKeyFile:            conf.TLSKeyFile,
+		TLSKeyPassword:        conf.TLSKeyPassword,
+		TLSInsecureSkipVerify: conf.TLSInsecureSkipVerify,
 	}
 
 	db, err := mongo.NewDB(mongoOptions)

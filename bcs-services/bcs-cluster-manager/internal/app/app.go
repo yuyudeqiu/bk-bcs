@@ -276,6 +276,12 @@ func (cm *ClusterManager) initModel() error {
 		Password:              password,
 		MaxPoolSize:           uint64(cm.opt.Mongo.MaxPoolSize),
 		MinPoolSize:           uint64(cm.opt.Mongo.MinPoolSize),
+		TLSEnabled:            cm.opt.Mongo.TLSEnabled,
+		TLSCAFile:             cm.opt.Mongo.TLSCAFile,
+		TLSCertFile:           cm.opt.Mongo.TLSCertFile,
+		TLSKeyFile:            cm.opt.Mongo.TLSKeyFile,
+		TLSKeyPassword:        cm.opt.Mongo.TLSKeyPassword,
+		TLSInsecureSkipVerify: cm.opt.Mongo.TLSInsecureSkipVerify,
 	}
 	cm.mongoOptions = mongoOptions
 

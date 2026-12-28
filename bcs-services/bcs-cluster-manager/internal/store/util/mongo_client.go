@@ -44,6 +44,13 @@ func NewMongoCli(opt *mongo.Options) (*driver.Client, error) {
 	if opt.MinPoolSize != 0 {
 		mCliOpt.MinPoolSize = &opt.MinPoolSize
 	}
+	tlsCfg, err := mongo.BuildTLSConfig(opt)
+	if err != nil {
+		return nil, err
+	}
+	if tlsCfg != nil {
+		mCliOpt.TLSConfig = tlsCfg
+	}
 	var timeoutDuration time.Duration
 	if opt.ConnectTimeoutSeconds != 0 {
 		timeoutDuration = time.Duration(opt.ConnectTimeoutSeconds) * time.Second
